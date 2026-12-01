@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -109,6 +110,7 @@ sealed interface TrackDialog {
     data class Delete(val tracks: List<Track>) : TrackDialog
     data class Versions(val track: Track) : TrackDialog
     data class Video(val track: Track) : TrackDialog
+    data class ShareAudio(val tracks: List<Track>) : TrackDialog
 }
 
 private fun Track.taggable() = path?.let { Tags.canEdit(File(it)) } == true
@@ -137,6 +139,7 @@ fun TrackMenu(tracks: List<Track>, onDismiss: () -> Unit) {
     val one = tracks.singleOrNull()
     val local = tracks.filter { it.path != null }
     val toDownload = tracks.filter { it.path == null && it.remoteId != null }
+    val shareable = tracks.filter { it.path != null || it.remoteId != null }
     val versions = remember(one) { one?.let(FileOps::versions).orEmpty() }
     fun act(block: () -> Unit) { onDismiss(); block() }
     Popup(
@@ -193,7 +196,10 @@ fun TrackMenu(tracks: List<Track>, onDismiss: () -> Unit) {
                 if (toDownload.isNotEmpty()) Item(Icons.Rounded.Download, if (one != null) t("Скачать", "Download") else t("Скачать (${toDownload.size})", "Download (${toDownload.size})")) {
                     act { graph.downloads.enqueue(toDownload.map { it.id }); nav.toast(t("Скачиваю: ${toDownload.size}", "Downloading: ${toDownload.size}")) }
                 }
-                if (local.isNotEmpty() || one != null) Divider()
+                if (shareable.isNotEmpty() || one != null) Divider()
+                if (shareable.isNotEmpty()) Item(Icons.Rounded.Share, if (shareable.size == 1) t("Поделиться аудиофайлом…", "Share audio file…") else t("Поделиться аудиофайлами…", "Share audio files…")) {
+                    act { nav.dialog = TrackDialog.ShareAudio(shareable) }
+                }
                 if (local.any { it.taggable() }) Item(Icons.Rounded.Edit, t("Изменить теги…", "Edit tags…")) { act { nav.dialog = TrackDialog.EditTags(local.filter { it.taggable() }) } }
                 if (one != null && one.path != null && FlacUpgrade.isLossy(one) && graph.yandex.isReady) Item(Icons.Rounded.GraphicEq, t("Найти во FLAC", "Find in FLAC")) { act { findFlac(graph, nav, one) } }
                 if (versions.isNotEmpty()) Item(Icons.Rounded.History, t("Версии (${versions.size + 1})", "Versions (${versions.size + 1})")) { act { nav.dialog = TrackDialog.Versions(one!!) } }
@@ -278,6 +284,7 @@ fun TrackDialogs() {
         is TrackDialog.Delete -> DeleteDialog(d.tracks, close)
         is TrackDialog.Versions -> VersionsDialog(d.track, close)
         is TrackDialog.Video -> VideoDialog(d.track, close)
+        is TrackDialog.ShareAudio -> ShareAudioDialog(d.tracks, close)
         null -> Unit
     }
 }
@@ -554,7 +561,12 @@ private fun VersionsDialog(track: Track, onDismiss: () -> Unit) {
     var tick by remember { mutableStateOf(0) }
     val current = graph.library.get(track.id) ?: track
     val old = remember(tick, current.path) { FileOps.versions(current) }
-    fun preview(f: File, label: String) = graph.player.playAlone(current.copy(id = PREVIEW + f.absolutePath, path = f.absolutePath, title = "${current.title} ($label)"), 0)
+    fun preview(f: File, label: String) {
+        scope.launch {
+            val source = graph.library.forPreview(current, f)
+            graph.player.playAlone(source.copy(id = PREVIEW + f.absolutePath, title = "${current.title} ($label)"), 0)
+        }
+    }
     fun line(f: File) = listOf(
         f.extension.uppercase(),
         "%.1f MB".format(f.length() / 1_048_576.0),

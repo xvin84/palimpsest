@@ -74,6 +74,17 @@ class EqualizerTest {
         assertTrue(buf.maxOf { abs(it) } <= 0.981f)
     }
 
+    @Test fun invalidReplayGainDoesNotMuteDecodedAudio() {
+        val input = sine(1000.0, 48_000, 4800)
+        val eq = Equalizer().apply { configure(48_000, 2) }
+        for (invalidDb in listOf(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NaN)) {
+            eq.setGainDb(invalidDb)
+            val output = input.copyOf()
+            eq.process(output, 4800)
+            assertArrayEquals(input, output, 1e-6f)
+        }
+    }
+
     @Test fun shelvesHaveExpectedResponse() {
         val p = EqProfile("s", filters = listOf(EqFilter(FilterType.LOW_SHELF, 100.0, 5.0, 0.71), EqFilter(FilterType.HIGH_SHELF, 8000.0, -4.0, 0.71)))
         assertEquals(5.0, p.responseDb(20.0), 0.3)

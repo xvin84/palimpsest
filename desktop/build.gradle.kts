@@ -25,6 +25,9 @@ dependencies {
     // MPRIS: media keys and the desktop's player controls on Linux.
     implementation(libs.dbus.java.core)
     implementation(libs.dbus.java.unixsocket)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
 }
 
 // Screenshots of the main screens without a window (see src/test/.../Shots.kt).

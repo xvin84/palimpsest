@@ -8,6 +8,7 @@ import android.webkit.MimeTypeMap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -18,7 +19,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
-import dev.xvin.palimpsest.playback.MediaItems
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,11 +49,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import dev.xvin.palimpsest.BuildConfig
+import dev.xvin.palimpsest.data.remote.ShareAudio
 import dev.xvin.palimpsest.playback.NowPlaying
 import dev.xvin.palimpsest.ui.theme.Ink
 import dev.xvin.palimpsest.ui.theme.LocalAccent
 import dev.xvin.palimpsest.ui.theme.Serif
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -69,14 +72,21 @@ private enum class ShareWhat { CARD, FILE, BOTH }
  * track's accent colour, so it looks right for both bright and black-and-white covers.
  */
 @Composable
-fun ShareCardDialog(np: NowPlaying, onDismiss: () -> Unit) {
+fun ShareCardDialog(np: NowPlaying, onDismiss: () -> Unit) = key(np.mediaId) {
     val context = LocalContext.current
     val graph = LocalGraph.current
     val scope = rememberCoroutineScope()
     val layer = rememberGraphicsLayer()
     val accent = LocalAccent.current
-    val audio by produceState<File?>(null, np.mediaId) { value = withContext(Dispatchers.IO) { audioFile(graph, np) } }
+    val audio by produceState<ShareAudio?>(null) { value = withContext(Dispatchers.IO) { ShareAudio.from(graph, np) } }
     var what by remember { mutableStateOf(ShareWhat.CARD) }
+    var preparing by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    fun select(selection: ShareWhat) {
+        if (preparing) return
+        what = selection
+        failed = false
+    }
     val cover = np.artworkUri ?: np.artworkData
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -118,39 +128,69 @@ fun ShareCardDialog(np: NowPlaying, onDismiss: () -> Unit) {
                 if (audio != null) {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill(tr(R.string.share_card), what == ShareWhat.CARD, { what = ShareWhat.CARD })
-                        Pill(tr(R.string.file), what == ShareWhat.FILE, { what = ShareWhat.FILE })
-                        Pill(tr(R.string.share_both), what == ShareWhat.BOTH, { what = ShareWhat.BOTH })
+                        Pill(tr(R.string.share_card), what == ShareWhat.CARD, { select(ShareWhat.CARD) })
+                        Pill(tr(R.string.file), what == ShareWhat.FILE, { select(ShareWhat.FILE) })
+                        Pill(tr(R.string.share_both), what == ShareWhat.BOTH, { select(ShareWhat.BOTH) })
                     }
+                }
+                if (preparing || failed) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        tr(if (failed) R.string.share_prepare_failed else R.string.share_preparing),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = !preparing, onClick = {
+                val selection = what
+                val source = audio
+                preparing = true
+                failed = false
                 scope.launch {
-                    val uris = ArrayList<Uri>()
-                    if (what != ShareWhat.FILE) {
-                        val bitmap = layer.toImageBitmap().asAndroidBitmap()
-                        val png = withContext(Dispatchers.IO) {
-                            File(context.cacheDir, "share").apply { mkdirs() }.resolve("now-playing.png").also { f ->
-                                f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    var stagedAudio: File? = null
+                    var shared = false
+                    try {
+                        val bitmap = if (selection != ShareWhat.FILE) layer.toImageBitmap().asAndroidBitmap() else null
+                        val file = if (selection != ShareWhat.CARD) withContext(Dispatchers.IO) {
+                            checkNotNull(source).file(graph, "${np.artist} - ${np.title}").also {
+                                if (source is ShareAudio.Cloud) stagedAudio = it
                             }
+                        } else null
+                        val uris = ArrayList<Uri>()
+                        if (bitmap != null) {
+                            val png = withContext(Dispatchers.IO) {
+                                File(context.cacheDir, "share").apply { mkdirs() }.resolve("now-playing.png").also { f ->
+                                    f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                                }
+                            }
+                            uris += FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.files", png)
                         }
-                        uris += FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.files", png)
+                        if (file != null) uris += FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.files", file)
+                        val send = if (uris.size == 1) {
+                            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+                                .setType(if (selection == ShareWhat.FILE) mimeOf(checkNotNull(file)) else "image/png")
+                        } else {
+                            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).setType("*/*")
+                        }
+                        send.putExtra(Intent.EXTRA_TEXT, "${np.artist} — ${np.title}").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        // Read grants travel with ClipData, including for SEND_MULTIPLE targets.
+                        send.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+                        context.startActivity(Intent.createChooser(send, tr(R.string.share_track)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        shared = true
+                        onDismiss()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        failed = true
+                    } finally {
+                        preparing = false
+                        if (!shared) stagedAudio?.parentFile?.let { dir ->
+                            withContext(Dispatchers.IO + NonCancellable) { dir.deleteRecursively() }
+                        }
                     }
-                    val file = audio
-                    if (what != ShareWhat.CARD && file != null) uris += FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.files", file)
-                    val send = if (uris.size == 1) {
-                        Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
-                            .setType(if (what == ShareWhat.FILE) mimeOf(file!!) else "image/png")
-                    } else {
-                        Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).setType("*/*")
-                    }
-                    send.putExtra(Intent.EXTRA_TEXT, "${np.artist} — ${np.title}").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    // Read grants travel with ClipData: without it the chooser (and SEND_MULTIPLE targets) can't open the files.
-                    send.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
-                    context.startActivity(Intent.createChooser(send, tr(R.string.share_track)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                    onDismiss()
                 }
             }) { Text(tr(R.string.share)) }
         },
@@ -158,13 +198,7 @@ fun ShareCardDialog(np: NowPlaying, onDismiss: () -> Unit) {
     )
 }
 
-/** The file that is actually playing: a specific version if one was picked, else the library file. */
-private suspend fun audioFile(graph: dev.xvin.palimpsest.AppGraph, np: NowPlaying): File? {
-    val path = if (np.mediaId.startsWith(MediaItems.VERSION_PREFIX)) {
-        np.mediaId.removePrefix(MediaItems.VERSION_PREFIX).toLongOrNull()?.let { graph.db.versions().byId(it)?.path }
-    } else np.trackId?.let { graph.db.tracks().get(it)?.path }
-    return path?.let(::File)?.takeIf { it.isFile }
+private fun mimeOf(f: File): String = when (val extension = f.extension.lowercase()) {
+    "webm" -> "audio/webm"
+    else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "audio/*"
 }
-
-private fun mimeOf(f: File): String =
-    MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "audio/*"

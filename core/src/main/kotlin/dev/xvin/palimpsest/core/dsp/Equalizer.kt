@@ -35,7 +35,7 @@ class Equalizer {
     fun setProfile(p: EqProfile) { profile = p; dirty = true }
 
     /** Extra gain on top of the profile preamp, e.g. ReplayGain or a user volume trim. */
-    fun setGainDb(db: Double) { extraGainDb = db; dirty = true }
+    fun setGainDb(db: Double) { extraGainDb = db.takeIf { it.isFinite() } ?: 0.0; dirty = true }
 
     fun configure(sampleRate: Int, channels: Int) {
         if (sampleRate == this.sampleRate && channels == this.channels) return

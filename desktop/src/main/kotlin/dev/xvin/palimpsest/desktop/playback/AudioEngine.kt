@@ -78,11 +78,12 @@ class AudioEngine {
         val l = if (output != null) null else AudioSystem.getSourceDataLine(fmt).apply { open(fmt, RATE * 4 / 5); start() } // ~200 ms buffer
         line = l
         val p = try {
-            ProcessBuilder(listOf(ffmpeg, "-v", "quiet") + input + listOf("-vn", "-f", "s16le", "-ac", "$CHANNELS", "-ar", "$RATE", "-"))
-                .redirectErrorStream(false).start()
+            ProcessBuilder(listOf(ffmpeg, "-v", "error") + input + listOf("-vn", "-f", "s16le", "-ac", "$CHANNELS", "-ar", "$RATE", "-"))
+                // Decoder diagnostics can contain signed URLs; report the exit status instead.
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start()
         } catch (e: java.io.IOException) {
             l?.close(); line = null
-            _state.value = State(file, error = "ffmpeg not found")
+            _state.value = State(file, positionMs = fromMs, error = e.localizedMessage ?: "Could not start ffmpeg")
             return
         }
         process = p
@@ -101,13 +102,14 @@ class AudioEngine {
                 runCatching { p.outputStream.close() }
             }
         }
-        worker = thread(name = "palimpsest-audio", isDaemon = true) { pump(gen, p.inputStream, l) }
+        worker = thread(name = "palimpsest-audio", isDaemon = true) { pump(gen, p, l, stream != null) }
     }
 
     /** True while a stream with no end plays (nothing to seek, resuming means rejoining it live). */
     val isLive: Boolean get() = stream != null
 
-    private fun pump(gen: Int, input: InputStream, l: SourceDataLine?) {
+    private fun pump(gen: Int, decoder: Process, l: SourceDataLine?, live: Boolean) {
+        val input = decoder.inputStream
         val bytes = ByteArray(4096 * 4)
         val floats = FloatArray(4096 * 2)
         try {
@@ -126,7 +128,7 @@ class AudioEngine {
                 }
                 val frames = samples / CHANNELS
                 if (!equalizer.isTransparent) equalizer.process(floats, frames)
-                spectrum.push(floats, frames, CHANNELS)
+
                 // The gain glides from the last block's to this one's, sample by sample: a fade stepped
                 // once a block (~46 ms) is heard as a flutter.
                 val target = volume.let { it * it }
@@ -138,6 +140,7 @@ class AudioEngine {
                     }
                 }
                 gain = target
+                spectrum.push(floats, frames, CHANNELS)
                 for (i in 0 until samples) {
                     val v = (floats[i] * 32767f).toInt().coerceIn(-32768, 32767)
                     bytes[2 * i] = v.toByte(); bytes[2 * i + 1] = (v shr 8).toByte()
@@ -147,12 +150,23 @@ class AudioEngine {
                 framesWritten += frames
                 _state.value = _state.value.copy(positionMs = position())
             }
-            if (gen == generation) {
-                l?.drain()
+            if (gen != generation) return
+            val exit = decoder.waitFor()
+            l?.drain()
+            if (gen != generation) return
+            // Seeking to/past EOF on a valid file succeeds without producing any frames.
+            if (!live && (exit != 0 || (startMs == 0L && framesWritten == 0L))) {
+                val why = _state.value.error ?: if (exit != 0) "ffmpeg exited with code $exit" else "No decoded audio"
+                _state.value = _state.value.copy(playing = false, error = why)
+            } else {
                 endCount++
-                _state.value = _state.value.copy(playing = false, ended = true)
+                _state.value = _state.value.copy(playing = false, positionMs = position(), ended = true)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (gen == generation) {
+                decoder.destroyForcibly()
+                _state.value = _state.value.copy(playing = false, error = e.localizedMessage ?: e.javaClass.simpleName)
+            }
         }
     }
 
@@ -167,10 +181,10 @@ class AudioEngine {
         if (s.file == null) return
         stream?.let { src ->
             // Live radio doesn't wait: resuming joins it where it is now.
-            if (s.ended || paused) playStream(src.label, src.hlsUrl, src.open) else { paused = true; line?.stop(); _state.value = s.copy(playing = false) }
+            if (s.ended || s.error != null || paused) playStream(src.label, src.hlsUrl, src.open) else { paused = true; line?.stop(); _state.value = s.copy(playing = false) }
             return
         }
-        if (s.ended) { play(s.file); return }
+        if (s.ended || s.error != null) { play(s.file, if (s.ended) 0 else s.positionMs); return }
         paused = !paused
         if (paused) line?.stop() else line?.start()
         _state.value = s.copy(playing = !paused)

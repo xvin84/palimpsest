@@ -416,6 +416,8 @@
     <string name="share_card_action">Share a card</string>
     <string name="share_now_listening">NOW LISTENING</string>
     <string name="share_track">Share track</string>
+    <string name="share_preparing">Preparing to share…</string>
+    <string name="share_prepare_failed">Could not share. Check your connection or try again.</string>
     <string name="show_all_n">Show all %1$s</string>
     <string name="shuffle">Shuffle</string>
     <string name="shuffle_n">Shuffle · %1$s</string>

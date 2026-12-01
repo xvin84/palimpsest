@@ -7,8 +7,11 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import dev.xvin.palimpsest.core.model.Service
 import dev.xvin.palimpsest.data.db.TrackEntity
 import dev.xvin.palimpsest.data.library.ArtProvider
+import dev.xvin.palimpsest.data.library.TagIO
 import java.io.File
 import dev.xvin.palimpsest.R
 import dev.xvin.palimpsest.i18n.tr
@@ -59,7 +62,7 @@ object MediaItems {
             .setMediaMetadata(meta)
             // SoundCloud streams are HLS: the player asks for the playlist through our scheme and then
             // fetches the parts itself (see PalimpsestDataSource).
-            .apply { if (track.path == null && track.service == dev.xvin.palimpsest.core.model.Service.SOUNDCLOUD) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }
+            .setMimeType(remoteMime(track.service).takeIf { track.path == null })
             .build()
     }
 
@@ -128,24 +131,31 @@ object MediaItems {
 
     /** Archived version: same track, its own file, labelled with the version date. */
     fun fromVersion(track: TrackEntity, version: dev.xvin.palimpsest.data.db.TrackVersionEntity, label: String): MediaItem {
-        val base = from(track)
+        // The archive can have a different format, duration and loudness from the current file.
+        val tags = runCatching { TagIO.read(File(version.path)) }.getOrNull()
+        val base = from(track.copy(
+            path = version.path, durationMs = version.durationMs,
+            replayGainTrackDb = tags?.replayGainTrackDb, replayGainAlbumDb = tags?.replayGainAlbumDb,
+        ))
         val meta = base.mediaMetadata.buildUpon()
             .setAlbumTitle(label)
             .setExtras(Bundle(base.mediaMetadata.extras).apply { putString(EXTRA_VARIANT, label) })
             .build()
-        return base.buildUpon().setMediaId(VERSION_PREFIX + version.id).setUri(Uri.fromFile(File(version.path))).setMediaMetadata(meta).build()
+        return base.buildUpon().setMediaId(VERSION_PREFIX + version.id).setMediaMetadata(meta).build()
     }
 
     /** The newer audio on the service, streamed (useful to compare before downloading). */
     fun fromRemoteNew(track: TrackEntity): MediaItem? {
-        val rid = track.remoteId ?: return null
-        val base = from(track)
+        if (track.remoteId == null) return null
+        val base = from(track.copy(path = null, replayGainTrackDb = null, replayGainAlbumDb = null))
         val label = tr(R.string.variant_new_from, track.service.label)
         val meta = base.mediaMetadata.buildUpon()
             .setAlbumTitle(label)
             .setDurationMs(track.remoteDurationMs)
             .setExtras(Bundle(base.mediaMetadata.extras).apply { putString(EXTRA_VARIANT, label) })
             .build()
-        return base.buildUpon().setMediaId(NEW_PREFIX + track.id).setUri(StreamResolver.uriFor(track.service, rid)).setMediaMetadata(meta).build()
+        return base.buildUpon().setMediaId(NEW_PREFIX + track.id).setMediaMetadata(meta).build()
     }
+
+    private fun remoteMime(service: Service): String? = MimeTypes.APPLICATION_M3U8.takeIf { service == Service.SOUNDCLOUD }
 }

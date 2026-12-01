@@ -211,6 +211,9 @@ class Player(private val graph: Graph) {
 
     fun lanSourceOf(t: Track): LanSource? = lanSources[t.id]
 
+    /** Sharing reads only completed playback files and never starts a playback download. */
+    internal fun cachedAudioFile(t: Track): File? = cachedAudio(key(t))?.takeIf(File::isFile)
+
     /** A song that came from the phone, already fetched — when the phone asks for it back. */
     fun cachedLanFile(key: String): File? = lanSources.entries.firstOrNull { it.value.key == key }?.let { (id, _) ->
         cachedAudio(id.replace(Regex("[^A-Za-z0-9_.-]"), "_"))
@@ -335,7 +338,7 @@ class Player(private val graph: Graph) {
         val st = _state.value
         when {
             st.current == null -> Unit
-            engine.state.value.file == null -> startCurrent(st.positionMs)
+            engine.state.value.file == null || engine.state.value.error != null -> startCurrent(st.positionMs)
             else -> engine.toggle()
         }
     }
@@ -402,12 +405,6 @@ class Player(private val graph: Graph) {
     }
 
     private fun onEnded() {
-        // Ended the moment it began (a file ffmpeg can't read): that's a failure, not a song heard.
-        val cur = _state.value.current
-        if (cur != null && listenedMs < 1500 && cur.durationMs > 5_000 && !stations.containsKey(cur.id)) {
-            failedOrNext(cur, engine.state.value.error ?: "the file couldn't be read")
-            return
-        }
         failedInARow = 0
         // A station that dropped the connection: join it again rather than move on.
         if (stations.containsKey(_state.value.current?.id)) { graph.scope.launch { delay(2_000); if (stations.containsKey(_state.value.current?.id)) startCurrent(0) }; return }

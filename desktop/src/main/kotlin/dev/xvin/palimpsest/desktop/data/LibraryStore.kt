@@ -186,6 +186,16 @@ class LibraryStore(private val settings: SettingsStore) {
         }.getOrElse { base }
     }
 
+    /** A history preview uses the archived file's own playback metadata, without touching the library. */
+    suspend fun forPreview(track: Track, file: File): Track = withContext(Dispatchers.IO) {
+        val source = read(file.absoluteFile.parentFile, file)
+        track.copy(
+            path = file.absolutePath, remoteId = null, durationMs = source.durationMs,
+            rgTrackDb = source.rgTrackDb, rgAlbumDb = source.rgAlbumDb, codec = source.codec,
+            bitrateKbps = source.bitrateKbps, sizeBytes = source.sizeBytes, modifiedAt = source.modifiedAt,
+        )
+    }
+
     /** Reads the files of [tracks] again (after their tags were edited), keeping their ids. */
     suspend fun reread(tracks: List<Track>): List<Track> = mutex.withLock {
         withContext(Dispatchers.IO) {

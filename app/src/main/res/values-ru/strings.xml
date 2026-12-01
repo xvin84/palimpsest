@@ -415,6 +415,8 @@
     <string name="share_card_action">Поделиться карточкой</string>
     <string name="share_now_listening">СЕЙЧАС СЛУШАЮ</string>
     <string name="share_track">Поделиться треком</string>
+    <string name="share_preparing">Подготовка к отправке…</string>
+    <string name="share_prepare_failed">Не удалось отправить. Проверьте подключение или попробуйте ещё раз.</string>
     <string name="show_all_n">Показать все %1$s</string>
     <string name="shuffle">Перемешать</string>
     <string name="shuffle_n">Перемешать · %1$s</string>

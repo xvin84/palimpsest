@@ -181,7 +181,11 @@ private fun CandidateRow(c: FlacCandidate) {
         val base = track ?: return
         // Switching between the two keeps the second: the same moment in the old file and the FLAC.
         val at = if (playingPath == c.trackPath || playingPath == c.flacPath) player.positionMs else 0L
-        graph.player.playAlone(base.copy(path = path), at)
+        scope.launch {
+            val source = if (path == base.path) base else graph.library.forPreview(base, File(path))
+            // A shorter version may have ended before this position; start it from the beginning.
+            graph.player.playAlone(source, at.takeIf { source.durationMs <= 0 || it < source.durationMs } ?: 0L)
+        }
     }
     Column(Modifier.padding(vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(pal.paper2).border(1.dp, pal.line.copy(alpha = 0.6f), RoundedCornerShape(Radius.lg)).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
+import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import kotlinx.coroutines.launch
@@ -82,6 +83,11 @@ class Graph {
     val downloads = Downloads(this)
     val flacUpgrade by lazy { FlacUpgrade(this) }
     val player = Player(this)
+    internal val audioShare = AudioShare(File(Paths.cache, "audio-share"), http, player::cachedAudioFile) { track ->
+        val id = track.remoteId ?: throw IOException("No audio file")
+        val provider = provider(track.service) ?: throw IOException("No audio provider")
+        provider.resolveStream(id, settings.value.quality, forDownload = true)
+    }
     val preview = PlaylistPreview(this)
     val videos by lazy { dev.xvin.palimpsest.desktop.render.VideoRenders(this) }
     val handoff = HandoffDesk(this)
@@ -89,6 +95,7 @@ class Graph {
     val lanSync = LanSyncServer(this).also { if (settings.value.lanSync) it.setEnabled(true) }
 
     init {
+        scope.launch(Dispatchers.IO) { audioShare.pruneExpired() }
         library.onFilled = { t -> player.replaced(mapOf(t.id to t)) }
         fillInServiceTracks()
         // Likes from the Yandex account at start and every three hours, like the phone does — they
