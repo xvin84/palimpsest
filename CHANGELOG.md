@@ -2,6 +2,11 @@
 
 **English** | [Русский](CHANGELOG.ru.md)
 
+## 0.9.2 — 2026-12-01
+
+- **Share audio files.** Send a track through the Android share sheet, or copy one or more files to the clipboard or save them to a folder on desktop. Cloud audio is taken from the cache or fetched temporarily, without adding it to library downloads.
+- **Playback fixes.** Archived versions use their own duration and ReplayGain tags. Invalid ReplayGain no longer mutes playback, and desktop reports decoding failures instead of treating them as the end of the track.
+
 ## 0.9.1 — 2026-11-17
 
 ### Video from a track, redesigned
