@@ -35,6 +35,9 @@ class Graph {
     val history = HistoryStore()
     val playlists = PlaylistStore()
     val companionClips by lazy { dev.xvin.palimpsest.core.clip.CompanionClips(File(Paths.config, "companion-clips")) }
+    val clipDiscovery by lazy {
+        dev.xvin.palimpsest.core.clip.ClipDiscovery(System.getenv("PALIMPSEST_YOUTUBE_DATA_API_KEY"), http)
+    }
 
     /** The proxy only for hosts that are often blocked (YouTube, Spotify, Bandcamp, cover databases). */
     private val proxySelector = object : ProxySelector() {

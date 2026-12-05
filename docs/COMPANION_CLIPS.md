@@ -1,0 +1,13 @@
+# Companion clip search
+
+In a stock build, **Find clip** opens the official YouTube search page with the track’s artist and title. Paste a result link back into the editor to keep a bookmark. No API key, account or app-side YouTube API request is needed for this route.
+
+## Optional deployment configuration
+
+1. Enable the [YouTube Data API v3](https://developers.google.com/youtube/v3/getting-started) in your own Google Cloud project. Use a dedicated API key with the API restriction set to YouTube Data API v3. Review [Google’s API-key best practices](https://cloud.google.com/docs/authentication/api-keys-best-practices) and apply deployment-appropriate application restrictions and quota monitoring.
+2. Android (including TV): supply `PALIMPSEST_YOUTUBE_DATA_API_KEY` in the Gradle process environment when building the APK. Desktop: supply the same variable in the environment of the running desktop app. Do not commit any key. An Android build embeds it in the APK and a client key is not a secret; do not distribute a private project’s key. Stock builds should leave the variable unset.
+3. In a configured build the editor shows a disclosure before sending a query to the official [`search.list`](https://developers.google.com/youtube/v3/docs/search/list) endpoint. The app works without signing into a YouTube account. YouTube’s own search remains available from that dialog and from the results if the request fails or finds nothing.
+
+The app sends the search phrase (artist and title plus `official music video`) to Google only when you use search. YouTube owns the search results and playback. The app keeps result titles and channel names only in the open dialog; if you select a result only its watch URL is stored locally, and it expires after 30 days. Expired URLs are pruned on opening the clip catalog/editor, and saved URLs can be removed any time with **Remove YouTube link** (this has no effect on YouTube data). A URL you paste yourself is a local bookmark and does not expire. See the [Google Privacy Policy](https://policies.google.com/privacy), [YouTube Terms of Service](https://www.youtube.com/t/terms), and [API developer policies](https://developers.google.com/youtube/terms/developer-policies). The unchanged YouTube attribution asset comes from the [official brand downloads](https://brand.youtube/youtube-logo/).
+
+YouTube bookmarks always open externally: there is no YouTube download, inline playback, or synchronization in the companion clip feature. The synchronized player and optional offline copy are only for your local video or an authorized direct video file URL; the track remains the audio source.

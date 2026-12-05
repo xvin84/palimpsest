@@ -199,6 +199,7 @@ internal fun PlayerMenu(bits: PlayerBits, tint: Color, onQueue: () -> Unit) {
     var showSleep by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showShare by remember { mutableStateOf(false) }
+    var clipTrackId by remember { mutableStateOf<Long?>(null) }
     dev.xvin.palimpsest.ui.components.NotThisButton(tint)
                 dev.xvin.palimpsest.ui.components.ShakeWaveButton(tint)
     dev.xvin.palimpsest.ui.components.HandoffButton(tint)
@@ -210,11 +211,15 @@ internal fun PlayerMenu(bits: PlayerBits, tint: Color, onQueue: () -> Unit) {
             DropdownMenuItem(text = { Text(tr(R.string.speed_pitch)) }, leadingIcon = { Icon(Icons.Rounded.Speed, null) }, onClick = { menu = false; showSpeed = true })
             DropdownMenuItem(text = { Text(tr(R.string.equalizer)) }, leadingIcon = { Icon(Icons.Rounded.Equalizer, null) }, onClick = { menu = false; nav.openEqualizer() })
             DropdownMenuItem(text = { Text(tr(R.string.share_card_action)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; showShare = true })
+            bits.track?.let { selected ->
+                DropdownMenuItem(text = { Text(tr(R.string.clip_title)) }, onClick = { menu = false; clipTrackId = selected.id })
+            }
             bits.track?.let { t -> DropdownMenuItem(text = { Text(tr(R.string.track_actions)) }, onClick = { menu = false; nav.showActions(t) }) }
         }
     }
     if (showSleep) SleepDialog(onDismiss = { showSleep = false })
     if (showSpeed) SpeedDialog(onDismiss = { showSpeed = false })
+    clipTrackId?.let { dev.xvin.palimpsest.ui.components.CompanionClipEditor(it) { clipTrackId = null } }
     if (showShare) dev.xvin.palimpsest.ui.components.ShareCardDialog(bits.np, onDismiss = { showShare = false })
 }
 

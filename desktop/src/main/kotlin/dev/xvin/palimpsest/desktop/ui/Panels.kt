@@ -51,6 +51,7 @@ import dev.xvin.palimpsest.desktop.playback.Repeat
 import sh.calvin.reorderable.ReorderableItem
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -694,12 +695,17 @@ fun NowPlayingView() {
         // On a soft disc, so they read over any cover.
         val onArt = if (lane || !pal.light) Color.White else pal.text
         @Composable
-        fun Corner(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, align: Alignment, onClick: () -> Unit) {
-            Box(Modifier.align(align).padding(12.dp).clip(CircleShape).background(if (lane || !pal.light) Color.Black.copy(alpha = 0.28f) else pal.paper.copy(alpha = 0.6f))) {
+        fun Corner(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, align: Alignment, insetEnd: Dp = 0.dp, onClick: () -> Unit) {
+            Box(Modifier.align(align).padding(end = insetEnd).padding(12.dp).clip(CircleShape).background(if (lane || !pal.light) Color.Black.copy(alpha = 0.28f) else pal.paper.copy(alpha = 0.6f))) {
                 PIconButton(icon, description, onClick, size = 36.dp, iconSize = 22.dp, tint = onArt)
             }
         }
         Corner(Icons.Rounded.MoreHoriz, t("Действия", "Actions"), Alignment.TopEnd) { nav.openMenu(graph.library.get(t.id) ?: t) }
+        graph.library.get(t.id)?.let { track ->
+            Corner(Icons.Rounded.Movie, t("Клип к треку", "Companion clip"), Alignment.TopEnd, insetEnd = 48.dp) {
+                nav.dialog = TrackDialog.Companion(track)
+            }
+        }
         Corner(Icons.Rounded.KeyboardArrowDown, t("Свернуть", "Collapse"), Alignment.TopStart) { nav.nowPlaying = false }
     }
 }

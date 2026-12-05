@@ -2,6 +2,7 @@ package dev.xvin.palimpsest.desktop.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,8 +15,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.xvin.palimpsest.core.clip.isDirectClipUrl
+import dev.xvin.palimpsest.core.clip.ClipLinkKind
+import dev.xvin.palimpsest.core.clip.ClipSearchResult
+import dev.xvin.palimpsest.core.clip.clipLinkKind
+import dev.xvin.palimpsest.core.clip.clipSearch
 import dev.xvin.palimpsest.core.clip.isYouTubeLink
 import dev.xvin.palimpsest.desktop.data.Track
 import dev.xvin.palimpsest.desktop.playback.CLIP_FRAME_MS
@@ -37,7 +42,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.swing.SwingUtilities
-import kotlin.math.abs
+import javax.imageio.ImageIO
 
 @Composable
 private fun DesktopCompanionVideo(trackId: String, modifier: Modifier) {
@@ -136,28 +141,99 @@ fun DesktopClipEditor(track: Track, onDismiss: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val entry = entries[id]
-    var direct by remember(id) { mutableStateOf(entry?.source?.takeIf { it.direct }?.location.orEmpty()) }
-    var youtube by remember(id) { mutableStateOf(entry?.youTube.orEmpty()) }
+    val search = clipSearch(track.artist, track.title)
+    val current = audio.current?.id == id
+    var link by remember(id) { mutableStateOf("") }
+    val kind = clipLinkKind(link)
     var watching by remember(id) { mutableStateOf(false) }
+    var searching by remember(id) { mutableStateOf(false) }
+    var showPolicy by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(clips, id) { withContext(Dispatchers.IO) { clips.pruneExpiredYouTubeLinks() } }
     var busy by remember(id) { mutableStateOf(false) }
-    var failed by remember(id) { mutableStateOf(false) }
+    var message by remember(id) { mutableStateOf<String?>(null) }
     var scrub by remember(id) { mutableStateOf<Float?>(null) }
-    fun edit(action: suspend () -> Unit) {
+    val openFailure = t("Не удалось открыть YouTube на этом устройстве.", "Could not open YouTube on this device.")
+    val editFailure = t("Не удалось выполнить действие. Проверьте файл или ссылку.", "Could not complete the clip action. Check the file or link.")
+    val saved = t("Ссылка YouTube сохранена.", "YouTube link saved.")
+    fun open(url: String) {
+        runCatching { uriHandler.openUri(url) }.onFailure { message = openFailure }
+    }
+    fun edit(success: String? = null, after: () -> Unit = {}, action: suspend () -> Unit) {
         busy = true
-        failed = false
+        message = null
         scope.launch {
-            try { withContext(Dispatchers.IO) { action() } }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { failed = true }
+            try {
+                withContext(Dispatchers.IO) { action() }
+                message = success
+                after()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { message = editFailure }
             finally { busy = false }
         }
+    }
+    if (showPolicy && search != null) {
+        AlertDialog(
+            onDismissRequest = { showPolicy = false },
+            title = { Text(t("Конфиденциальность поиска клипов", "Clip search privacy")) },
+            text = {
+                Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
+                    Text(t("Поиск в Palimpsest использует YouTube API Services. При поиске в Google передаются исполнитель, название трека и поисковая фраза. Аккаунт YouTube не нужен. Результаты не кэшируются. Если сохранить найденную ссылку, она хранится на этом устройстве до 30 дней; её можно удалить раньше, не затрагивая данные YouTube.",
+                        "Palimpsest uses YouTube API Services for in-app search. Searching sends the artist, track title and search phrase to Google. No YouTube account is used. Results are not cached. If you save a result, its URL is kept on this device for up to 30 days. You can remove it sooner without affecting YouTube data."))
+                    TextButton(onClick = { open("https://policies.google.com/privacy") }) { Text(t("Политика конфиденциальности Google", "Google Privacy Policy")) }
+                    TextButton(onClick = { open("https://www.youtube.com/t/terms") }) { Text(t("Условия использования YouTube", "YouTube Terms of Service")) }
+                    TextButton(onClick = { open(search.externalUrl) }) { Text(t("Искать на YouTube", "Search on YouTube")) }
+                    message?.let { Text(it) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPolicy = false; searching = true }) { Text(t("Согласиться и искать", "Agree and search")) } },
+            dismissButton = { TextButton(onClick = { showPolicy = false }) { Text(t("Назад", "Back")) } },
+        )
+        return
+    }
+    if (searching && search != null) {
+        val result by produceState<ClipSearchResult?>(null, search.query) { value = graph.clipDiscovery.find(search) }
+        AlertDialog(
+            onDismissRequest = { searching = false },
+            title = { Text(t("Клипы на YouTube", "YouTube clips")) },
+            text = {
+                Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
+                    when (val found = result) {
+                        null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        ClipSearchResult.Unavailable -> Text(t("Поиск в приложении недоступен. Попробуйте поиск на YouTube.",
+                            "In-app search is unavailable. Try searching on YouTube."))
+                        is ClipSearchResult.Matches -> if (found.videos.isEmpty()) Text(t("Клипы не найдены.", "No clips found.")) else {
+                            val logo = remember {
+                                requireNotNull(Track::class.java.getResourceAsStream("/yt_logo_fullcolor_almostblack_digital.png"))
+                                    .use { ImageIO.read(it).toComposeImageBitmap() }
+                            }
+                            Image(logo, "YouTube", Modifier.clickable { open(search.externalUrl) }.width(102.dp).background(Color.White).padding(4.dp))
+                            Text(t("Выберите клип, чтобы сохранить ссылку YouTube.", "Choose a clip to save its YouTube link."))
+                            found.videos.forEach { video ->
+                                TextButton(enabled = !busy, onClick = {
+                                    edit(saved, after = { link = ""; searching = false }) { clips.setDiscoveredYouTube(id, video.url) }
+                                }) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (video.channel.isNotBlank()) Text(video.channel, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    message?.let { Text(it) }
+                    TextButton(onClick = { open(search.externalUrl) }) { Text(t("Искать на YouTube", "Search on YouTube")) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { searching = false }) { Text(t("Назад", "Back")) } },
+        )
+        return
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(t("Клип к треку", "Companion clip")) },
         text = {
-            Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
-                if (watching && audio.current?.id == id && entry?.source != null) {
+            Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (watching && current && entry?.source != null) {
                     DesktopCompanionVideo(id, Modifier.fillMaxWidth().aspectRatio(16f / 9))
                     if (track.durationMs > 0) Slider(
                         value = scrub ?: (audio.positionMs.toFloat() / track.durationMs).coerceIn(0f, 1f),
@@ -169,31 +245,57 @@ fun DesktopClipEditor(track: Track, onDismiss: () -> Unit) {
                     }
                     return@Column
                 }
-                Text(t("Выберите видеофайл или прямую ссылку, которую вам разрешено использовать. Ссылка YouTube открывается отдельно.",
-                    "Choose a video file or a direct link you are authorized to use. A YouTube link opens separately."))
+                Text(t("Клипы YouTube открываются отдельно — они не играют синхронно с треком.",
+                    "YouTube clips open separately and do not play in sync with the track."))
+                Button(enabled = search != null && !busy, onClick = {
+                    search?.let { query ->
+                        if (!graph.clipDiscovery.configured) open(query.externalUrl)
+                        else { message = null; showPolicy = true }
+                    }
+                }) { Text(t("Найти клип", "Find clip")) }
+                entry?.youTube?.takeIf(::isYouTubeLink)?.let { url ->
+                    TextButton(onClick = { open(url) }) { Text(t("Открыть на YouTube", "Open on YouTube")) }
+                }
+                OutlinedTextField(link, { link = it; message = null }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text(t("Вставить ссылку", "Paste link")) }, supportingText = {
+                        Text(when (kind) {
+                            ClipLinkKind.YOUTUBE -> t("Откроется отдельно на YouTube.", "This will open separately on YouTube.")
+                            ClipLinkKind.DIRECT -> t("Подойдёт для синхронизации, если ссылка ведёт прямо на видеофайл.",
+                                "This can sync if the URL points directly to a video file.")
+                            ClipLinkKind.INVALID -> if (link.isBlank()) t("YouTube или прямая ссылка на видеофайл.", "YouTube or a direct video file URL.")
+                                else t("Нужна ссылка YouTube или прямая HTTPS-ссылка на видеофайл.", "Enter a YouTube link or a direct HTTPS video file URL.")
+                        })
+                    })
+                if (kind != ClipLinkKind.INVALID) TextButton(enabled = !busy, onClick = {
+                    val url = link
+                    edit(saved.takeIf { kind == ClipLinkKind.YOUTUBE }, after = { link = "" }) {
+                        if (kind == ClipLinkKind.YOUTUBE) clips.setYouTube(id, url) else clips.attachDirect(id, url)
+                    }
+                }) {
+                    Text(if (kind == ClipLinkKind.YOUTUBE) t("Сохранить ссылку YouTube", "Save YouTube link") else
+                        t("Прикрепить видео по ссылке", "Attach direct video"))
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                message?.let { Text(it) }
+                HorizontalDivider()
+                Text(t("Синхронное видео", "Synced video"), style = MaterialTheme.typography.titleSmall)
+                Text(t("Файл или разрешённая прямая HTTPS-ссылка на видео. Клип без звука следует за треком.",
+                    "Use a video file or an authorized direct HTTPS video URL. The muted clip follows the track."))
                 entry?.source?.let { source ->
                     Text(if (source.direct) t("Прикреплено видео по ссылке", "Direct video attached") else
                         t("Видео: ${File(source.location).name}", "Video: ${File(source.location).name}"))
-                    if (audio.current?.id == id) TextButton(onClick = { watching = true }, enabled = !busy) {
-                        Text(t("Смотреть вместе с треком", "Watch with this track"))
-                    }
                 }
                 TextButton(enabled = !busy, onClick = {
+                    val choose = t("Выбрать видеофайл", "Choose video file")
                     edit {
                         var chosen: File? = null
                         SwingUtilities.invokeAndWait {
-                            val dialog = FileDialog(null as Frame?, t("Выбрать видеофайл", "Choose video file"), FileDialog.LOAD)
+                            val dialog = FileDialog(null as Frame?, choose, FileDialog.LOAD)
                             try { dialog.isVisible = true; chosen = dialog.files.firstOrNull() } finally { dialog.dispose() }
                         }
                         chosen?.let { clips.attachLocal(id, it.absolutePath) }
                     }
                 }) { Text(t("Выбрать видеофайл", "Choose video file")) }
-                OutlinedTextField(direct, { direct = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text(t("Прямая ссылка на видеофайл", "Direct video file URL")) })
-                TextButton(enabled = !busy && isDirectClipUrl(direct), onClick = {
-                    val url = direct
-                    edit { clips.attachDirect(id, url) }
-                }) { Text(t("Прикрепить ссылку", "Attach direct URL")) }
                 entry?.source?.takeIf { it.direct }?.let { source ->
                     val offline = clips.cachedFile(id, source) != null
                     TextButton(enabled = !busy && !offline, onClick = { edit { clips.download(id, source) } }) {
@@ -202,25 +304,28 @@ fun DesktopClipEditor(track: Track, onDismiss: () -> Unit) {
                     }
                 }
                 if (entry?.source != null) TextButton(enabled = !busy, onClick = { edit { clips.removeSource(id) } }) {
-                    Text(t("Открепить клип", "Detach clip"))
+                    Text(t("Открепить синхронное видео", "Detach synced video"))
                 }
-                HorizontalDivider()
-                OutlinedTextField(youtube, { youtube = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text(t("Ссылка YouTube (необязательно)", "YouTube link (optional)")) })
-                TextButton(enabled = !busy && (youtube.isBlank() || isYouTubeLink(youtube)), onClick = {
-                    val url = youtube.takeUnless { it.isBlank() }
-                    edit { clips.setYouTube(id, url) }
-                }) { Text(t("Сохранить или очистить ссылку YouTube", "Save or clear YouTube link")) }
-                entry?.youTube?.takeIf(::isYouTubeLink)?.let { url ->
-                    TextButton(onClick = { runCatching { uriHandler.openUri(url) }.onFailure { failed = true } }) {
-                        Text(t("Открыть на YouTube", "Open on YouTube"))
-                    }
+                if (entry?.youTube != null) TextButton(enabled = !busy, onClick = { edit { clips.setYouTube(id, null) } }) {
+                    Text(t("Удалить ссылку YouTube", "Remove YouTube link"))
                 }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (failed) Text(t("Не удалось выполнить действие. Проверьте файл или ссылку.", "Could not complete the clip action. Check the file or link."))
             }
         },
-        dismissButton = if (watching) ({ TextButton(onClick = { watching = false }) { Text(t("К настройкам", "Back to setup")) } }) else null,
+        dismissButton = when {
+            watching && current && entry?.source != null -> ({
+                TextButton(onClick = { watching = false }) { Text(t("К настройкам", "Back to setup")) }
+            })
+            entry?.source != null -> ({
+                Button(enabled = !busy, onClick = {
+                    if (!current) graph.player.play(listOf(track))
+                    scrub = null
+                    watching = true
+                }) {
+                    Text(if (current) t("Смотреть вместе с треком", "Watch with this track") else t("Запустить трек и клип", "Play track and watch"))
+                }
+            })
+            else -> null
+        },
         confirmButton = { TextButton(onClick = onDismiss) { Text(t("Закрыть", "Close")) } },
     )
 }

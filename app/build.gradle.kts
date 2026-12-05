@@ -16,10 +16,14 @@ android {
         applicationId = "dev.xvin.palimpsest"
         minSdk = 33
         targetSdk = 36
-        versionCode = 31
-        versionName = "0.9.3"
+        versionCode = 32
+        versionName = "0.9.4"
         // Where self-update looks for releases; forks can point it at their own repository.
         buildConfigField("String", "GITHUB_REPO", "\"xvin84/palimpsest\"")
+        // Off in stock builds; only a restricted deployment key belongs in a client binary.
+        val clipApiKey = providers.environmentVariable("PALIMPSEST_YOUTUBE_DATA_API_KEY").orNull.orEmpty().trim()
+        require(clipApiKey.matches(Regex("[A-Za-z0-9_-]*"))) { "Invalid YouTube Data API key format" }
+        buildConfigField("String", "CLIP_YOUTUBE_API_KEY", "\"$clipApiKey\"")
         // GitHub API base; a debug build can be pointed at a local stand-in to test updating end to end.
         buildConfigField("String", "UPDATE_API", "\"${providers.gradleProperty("palimpsest.updateApi").orNull ?: "https://api.github.com"}\"")
         // Its web and raw-file counterparts: the fallbacks when the API's hourly limit runs out.

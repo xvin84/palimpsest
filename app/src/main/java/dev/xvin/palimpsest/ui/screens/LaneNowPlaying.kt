@@ -157,6 +157,7 @@ fun LaneNowPlaying(onClose: () -> Unit) {
     var showSleep by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showShare by remember { mutableStateOf(false) }
+    var clipTrackId by remember { mutableStateOf<Long?>(null) }
     var menu by remember { mutableStateOf(false) }
     var artistMenu by remember { mutableStateOf(false) }
 
@@ -276,6 +277,9 @@ fun LaneNowPlaying(onClose: () -> Unit) {
                             onClick = { menu = false; scope.launch { graph.settings.setVisualizer(VisualizerMode.entries[(vizMode.ordinal + 1) % VisualizerMode.entries.size]) } },
                         )
                         DropdownMenuItem(text = { Text(tr(R.string.share_card_action)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; showShare = true })
+                        track?.let { selected ->
+                            DropdownMenuItem(text = { Text(tr(R.string.clip_title)) }, onClick = { menu = false; clipTrackId = selected.id })
+                        }
                         track?.let { t -> DropdownMenuItem(text = { Text(tr(R.string.track_actions)) }, onClick = { menu = false; nav.showActions(t) }) }
                     }
                 }
@@ -387,6 +391,7 @@ fun LaneNowPlaying(onClose: () -> Unit) {
     if (showQueue) QueueSheet(onDismiss = { showQueue = false })
     if (showSleep) SleepDialog(onDismiss = { showSleep = false })
     if (showSpeed) SpeedDialog(onDismiss = { showSpeed = false })
+    clipTrackId?.let { dev.xvin.palimpsest.ui.components.CompanionClipEditor(it) { clipTrackId = null } }
     if (showShare) dev.xvin.palimpsest.ui.components.ShareCardDialog(np, onDismiss = { showShare = false })
 }
 

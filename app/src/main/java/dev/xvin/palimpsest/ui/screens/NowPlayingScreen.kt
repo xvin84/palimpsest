@@ -158,6 +158,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var showSleep by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showShare by remember { mutableStateOf(false) }
+    var clipTrackId by remember { mutableStateOf<Long?>(null) }
     var menu by remember { mutableStateOf(false) }
     val dragOffset = remember { androidx.compose.animation.core.Animatable(0f) }
     val dragScope = rememberCoroutineScope()
@@ -233,6 +234,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         DropdownMenuItem(text = { Text(tr(R.string.speed_pitch)) }, leadingIcon = { Icon(Icons.Rounded.Speed, null) }, onClick = { menu = false; showSpeed = true })
                         DropdownMenuItem(text = { Text(tr(R.string.equalizer)) }, leadingIcon = { Icon(Icons.Rounded.Equalizer, null) }, onClick = { menu = false; nav.openEqualizer() })
                         DropdownMenuItem(text = { Text(tr(R.string.share_card_action)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; showShare = true })
+                        track?.let { selected ->
+                            DropdownMenuItem(text = { Text(tr(R.string.clip_title)) }, onClick = { menu = false; clipTrackId = selected.id })
+                        }
                         track?.let { t ->
                             DropdownMenuItem(text = { Text(tr(R.string.track_actions)) }, onClick = { menu = false; nav.showActions(t) })
                         }
@@ -378,6 +382,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     if (showQueue) QueueSheet(onDismiss = { showQueue = false })
     if (showSleep) SleepDialog(onDismiss = { showSleep = false })
     if (showSpeed) SpeedDialog(onDismiss = { showSpeed = false })
+    clipTrackId?.let { dev.xvin.palimpsest.ui.components.CompanionClipEditor(it) { clipTrackId = null } }
     if (showShare) dev.xvin.palimpsest.ui.components.ShareCardDialog(np, onDismiss = { showShare = false })
 }
 

@@ -49,6 +49,23 @@ class CompanionClipsTest {
 
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun apiSelectedLinkExpiresWithoutRemovingManualLinkOrSyncedVideo() {
+        val root = folder.root
+        val initial = 1_000L
+        val clips = CompanionClips(root, now = { initial })
+        val url = "https://www.youtube.com/watch?v=abcDEF_1234"
+        clips.attachLocal("1", "clip.mp4")
+        clips.setDiscoveredYouTube("1", url)
+        clips.setYouTube("2", url)
+        val expiry = initial + java.time.Duration.ofDays(30).toMillis()
+        assertEquals(url, CompanionClips(root, now = { expiry - 1 }).entries.value["1"]?.youTube)
+        val expired = CompanionClips(root, now = { expiry })
+        assertNull(expired.entries.value["1"]?.youTube)
+        assertEquals("clip.mp4", expired.entries.value["1"]?.source?.location)
+        assertEquals(url, expired.entries.value["2"]?.youTube)
+        assertNull(CompanionClips(root, now = { initial }).entries.value["1"]?.youTube)
+    }
+
     @Test fun savesIndependentSourcesAcrossRestart() {
         val root = folder.root
         val clips = CompanionClips(root)

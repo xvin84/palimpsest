@@ -2,6 +2,11 @@
 
 **English** | [Русский](CHANGELOG.ru.md)
 
+## 0.9.4 — 2026-12-05
+
+- **Find clips from the player.** Palimpsest searches YouTube with the artist and track title. YouTube links open separately; a local video or a direct video link can play in sync with the track.
+- **Android TV looks more like Palimpsest on mobile.** Choose Notebook, Cover or Console with the remote. The styles share mobile colours and typography, while the TV layout keeps large controls and a visible focus.
+
 ## 0.9.3 — 2026-12-05
 
 - **Android TV and large screens.** The same APK opens a remote-friendly layout on Android TV, Google TV and large tablets. Choose Automatic, Mobile or Android TV in Settings to override it.

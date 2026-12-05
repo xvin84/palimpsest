@@ -87,6 +87,10 @@ download lands in your music folder as a properly tagged file.
 - Yandex Music, YouTube and Bandcamp links open right in the app; Spotify, Apple Music, Deezer, SoundCloud and Tidal
   links open the same song on a service that plays here.
 
+**Companion clips on Android and desktop**
+- Open **Companion clip** from the track menu or Now Playing. **Find clip** searches YouTube using the artist and title. Paste a YouTube link, save it, then choose **Open on YouTube**; it plays separately from the track.
+- To watch in sync, choose a local video file or paste an authorized direct HTTPS video URL. After attaching it, choose **Play track and watch** (or **Watch with this track** if it is already playing). Palimpsest plays the track audio and mutes the video. [Optional in-app search setup](docs/COMPANION_CLIPS.md).
+
 **Make a video from a track**
 - The whole track rendered to MP4: the audio straight from the file through your EQ (no microphone, no noise),
   the visualiser and either the cover or the synced lyrics scrolling along. 9:16 for Reels/Shorts or 16:9 for YouTube.

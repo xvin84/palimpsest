@@ -45,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -55,11 +54,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import androidx.palette.graphics.Palette
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.allowHardware
-import coil3.toBitmap
 import dev.xvin.palimpsest.AppGraph
 import dev.xvin.palimpsest.MainActivity
 import dev.xvin.palimpsest.data.db.TrackEntity
@@ -80,10 +74,9 @@ import dev.xvin.palimpsest.ui.screens.TrackListScreen
 import dev.xvin.palimpsest.ui.screens.TrackScreen
 import dev.xvin.palimpsest.ui.theme.Ink
 import dev.xvin.palimpsest.ui.theme.PalimpsestTheme
+import dev.xvin.palimpsest.ui.theme.rememberCoverColors
 import dev.xvin.palimpsest.data.settings.ThemeMode
 import androidx.activity.enableEdgeToEdge
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import dev.xvin.palimpsest.R
 import dev.xvin.palimpsest.i18n.tr
@@ -153,33 +146,10 @@ val LocalNav = staticCompositionLocalOf<AppNav> { error("no nav") }
 fun AppRoot(graph: AppGraph, activity: MainActivity) {
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
     val player by graph.player.state.collectAsStateWithLifecycle()
-    var accent by remember { mutableStateOf(Ink.Vermilion) }
-    // The cover's dominant colour: Lane tints the whole app with it.
-    var tint by remember { mutableStateOf(Color(0xFF2A2A30)) }
-    // What the cover reads as overall: «Обложка» floods the screens with it (null = the accent).
-    var mood by remember { mutableStateOf<Color?>(null) }
-
-    // Pull an accent colour out of the current cover.
-    val ctx = LocalContext.current
-    val artKey = player.nowPlaying?.artworkUri ?: player.nowPlaying?.artworkData
-    LaunchedEffect(artKey, settings?.dynamicColor) {
-        if (settings?.dynamicColor == false || artKey == null) { accent = Ink.Vermilion; tint = Color(0xFF2A2A30); mood = null; return@LaunchedEffect }
-        val picked = withContext(Dispatchers.IO) {
-            runCatching {
-                val req = ImageRequest.Builder(ctx).data(artKey).size(128).allowHardware(false).build()
-                val bmp = SingletonImageLoader.get(ctx).execute(req).image?.toBitmap() ?: return@runCatching null
-                val p = Palette.from(bmp).generate()
-                val sw = p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.dominantSwatch
-                val dom = p.dominantSwatch ?: sw
-                val small = android.graphics.Bitmap.createScaledBitmap(bmp, 48, 48, true)
-                val px = IntArray(48 * 48).also { small.getPixels(it, 0, 48, 0, 0, 48, 48) }
-                Triple(sw?.rgb?.let { Color(it) } ?: Ink.Vermilion, dom?.rgb?.let { Color(it) } ?: Color(0xFF2A2A30), Color(dev.xvin.palimpsest.core.covers.CoverTone.of(px)))
-            }.getOrNull()
-        }
-        accent = picked?.first ?: Ink.Vermilion
-        tint = picked?.second ?: Color(0xFF2A2A30)
-        mood = picked?.third
-    }
+    val (accent, tint, mood) = rememberCoverColors(
+        player.nowPlaying?.artworkUri ?: player.nowPlaying?.artworkData,
+        settings?.dynamicColor != false,
+    )
 
     val theme = settings?.theme ?: ThemeMode.DARK
     // While «Ностальгия» plays, the app takes the colour of those years (Holo blue for 2012…).

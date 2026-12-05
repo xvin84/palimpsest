@@ -5,6 +5,8 @@ import android.net.Uri
 import android.view.TextureView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -33,7 +37,10 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import dev.xvin.palimpsest.R
 import dev.xvin.palimpsest.core.clip.ClipClock
 import dev.xvin.palimpsest.core.clip.clipHttp
-import dev.xvin.palimpsest.core.clip.isDirectClipUrl
+import dev.xvin.palimpsest.core.clip.ClipLinkKind
+import dev.xvin.palimpsest.core.clip.ClipSearchResult
+import dev.xvin.palimpsest.core.clip.clipLinkKind
+import dev.xvin.palimpsest.core.clip.clipSearch
 import dev.xvin.palimpsest.core.clip.isYouTubeLink
 import dev.xvin.palimpsest.i18n.tr
 import kotlinx.coroutines.CancellationException
@@ -140,7 +147,7 @@ fun CompanionVideoDialog(trackId: Long, onDismiss: () -> Unit) {
                         onValueChangeFinished = { scrub?.let { graph.player.seekTo((it * duration).toLong()) }; scrub = null },
                     )
                     TextButton(onClick = { graph.player.toggle() }) { Text(tr(if (state.isPlaying) R.string.pause else R.string.play)) }
-                }
+                } else Text(tr(R.string.clip_wait_for_track))
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.clip_close)) } },
@@ -156,19 +163,30 @@ fun CompanionClipEditor(trackId: Long, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val entries by clips.entries.collectAsStateWithLifecycle()
     val playing by graph.player.state.collectAsStateWithLifecycle()
+    val track by remember(trackId) { graph.db.tracks().observe(trackId) }.collectAsStateWithLifecycle(null)
+    val current = playing.nowPlaying?.takeIf { it.trackId == trackId }
+    val search = clipSearch(track?.artist ?: current?.artist.orEmpty(), track?.title ?: current?.title.orEmpty())
     val entry = entries[id]
-    var direct by remember(id) { mutableStateOf(entry?.source?.takeIf { it.direct }?.location.orEmpty()) }
-    var youtube by remember(id) { mutableStateOf(entry?.youTube.orEmpty()) }
+    var link by remember(id) { mutableStateOf("") }
+    val kind = clipLinkKind(link)
     var message by remember(id) { mutableStateOf<Int?>(null) }
     var busy by remember(id) { mutableStateOf(false) }
     var watching by remember(id) { mutableStateOf(false) }
-    fun edit(success: Int? = null, action: suspend () -> Unit) {
+    var searching by remember(id) { mutableStateOf(false) }
+    var showPolicy by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(clips, id) { withContext(Dispatchers.IO) { clips.pruneExpiredYouTubeLinks() } }
+    fun open(url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { message = R.string.clip_open_failed }
+    }
+    fun edit(success: Int? = null, after: () -> Unit = {}, action: suspend () -> Unit) {
         busy = true
         message = null
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { action() }
                 message = success
+                after()
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { message = R.string.clip_failed }
             finally { busy = false }
@@ -191,25 +209,98 @@ fun CompanionClipEditor(trackId: Long, onDismiss: () -> Unit) {
         CompanionVideoDialog(trackId) { watching = false }
         return
     }
+    if (showPolicy && search != null) {
+        AlertDialog(
+            onDismissRequest = { showPolicy = false },
+            title = { Text(tr(R.string.clip_search_privacy)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(tr(R.string.clip_search_privacy_text))
+                    TextButton(onClick = { open("https://policies.google.com/privacy") }) { Text(tr(R.string.clip_google_privacy)) }
+                    TextButton(onClick = { open("https://www.youtube.com/t/terms") }) { Text(tr(R.string.clip_youtube_terms)) }
+                    TextButton(onClick = { open(search.externalUrl) }) { Text(tr(R.string.clip_search_web)) }
+                    message?.let { Text(tr(it)) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPolicy = false; searching = true }) { Text(tr(R.string.clip_agree_search)) } },
+            dismissButton = { TextButton(onClick = { showPolicy = false }) { Text(tr(R.string.clip_back)) } },
+        )
+        return
+    }
+    if (searching && search != null) {
+        val result by produceState<ClipSearchResult?>(null, search.query) { value = graph.clipDiscovery.find(search) }
+        AlertDialog(
+            onDismissRequest = { searching = false },
+            title = { Text(tr(R.string.clip_search_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    when (val found = result) {
+                        null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        ClipSearchResult.Unavailable -> Text(tr(R.string.clip_search_unavailable))
+                        is ClipSearchResult.Matches -> if (found.videos.isEmpty()) Text(tr(R.string.clip_search_empty)) else {
+                            Image(painterResource(R.drawable.yt_logo_fullcolor_almostblack_digital), "YouTube",
+                                Modifier.clickable { open(search.externalUrl) }.width(102.dp).background(Color.White).padding(4.dp))
+                            Text(tr(R.string.clip_search_pick))
+                            found.videos.forEach { video ->
+                                TextButton(enabled = !busy, onClick = {
+                                    edit(R.string.clip_youtube_saved, after = { link = ""; searching = false }) {
+                                        clips.setDiscoveredYouTube(id, video.url)
+                                    }
+                                }) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (video.channel.isNotBlank()) Text(video.channel, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    message?.let { Text(tr(it)) }
+                    TextButton(onClick = { open(search.externalUrl) }) { Text(tr(R.string.clip_search_web)) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { searching = false }) { Text(tr(R.string.clip_back)) } },
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr(R.string.clip_title)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(tr(R.string.clip_external_help))
+                Button(enabled = search != null && !busy, onClick = {
+                    search?.let { query ->
+                        if (!graph.clipDiscovery.configured) open(query.externalUrl)
+                        else { message = null; showPolicy = true }
+                    }
+                }) { Text(tr(R.string.clip_find)) }
+                entry?.youTube?.takeIf(::isYouTubeLink)?.let { url ->
+                    TextButton(onClick = { open(url) }) { Text(tr(R.string.clip_open_youtube)) }
+                }
+                OutlinedTextField(link, { link = it; message = null }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text(tr(R.string.clip_paste_link)) }, supportingText = {
+                        Text(tr(when (kind) {
+                            ClipLinkKind.YOUTUBE -> R.string.clip_link_external
+                            ClipLinkKind.DIRECT -> R.string.clip_link_direct
+                            ClipLinkKind.INVALID -> if (link.isBlank()) R.string.clip_link_help else R.string.clip_invalid_link
+                        }))
+                    })
+                if (kind != ClipLinkKind.INVALID) TextButton(enabled = !busy, onClick = {
+                    val url = link
+                    val old = entry?.source?.takeUnless { it.direct }?.location
+                    edit(if (kind == ClipLinkKind.YOUTUBE) R.string.clip_youtube_saved else null, after = { link = "" }) {
+                        if (kind == ClipLinkKind.YOUTUBE) clips.setYouTube(id, url)
+                        else { clips.attachDirect(id, url); releaseUnused(old) }
+                    }
+                }) { Text(tr(if (kind == ClipLinkKind.YOUTUBE) R.string.clip_save_link else R.string.clip_attach)) }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                message?.let { Text(tr(it)) }
+                HorizontalDivider()
+                Text(tr(R.string.clip_sync_title), style = MaterialTheme.typography.titleSmall)
                 Text(tr(R.string.clip_help))
                 entry?.source?.let { Text(tr(if (it.direct) R.string.clip_direct_attached else R.string.clip_local_attached)) }
-                if (entry?.source != null && playing.nowPlaying?.trackId == trackId) {
-                    TextButton(onClick = { watching = true }, enabled = !busy) { Text(tr(R.string.clip_watch)) }
-                }
                 TextButton(onClick = { picker.launch(arrayOf("video/*")) }, enabled = !busy) { Text(tr(R.string.clip_pick)) }
-                OutlinedTextField(direct, { direct = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    placeholder = { Text("https://…") },
-                    label = { Text(tr(R.string.clip_direct)) })
-                TextButton(enabled = !busy && direct.trim().startsWith("https://", ignoreCase = true) && isDirectClipUrl(direct), onClick = {
-                    val url = direct
-                    val old = entry?.source?.takeUnless { it.direct }?.location
-                    edit { clips.attachDirect(id, url); releaseUnused(old) }
-                }) { Text(tr(R.string.clip_attach)) }
                 entry?.source?.takeIf { it.direct }?.let { source ->
                     TextButton(enabled = !busy && clips.cachedFile(id, source) == null, onClick = {
                         edit(R.string.clip_cached) { clips.download(id, source) }
@@ -220,23 +311,17 @@ fun CompanionClipEditor(trackId: Long, onDismiss: () -> Unit) {
                         Text(tr(R.string.clip_remove))
                     }
                 }
-                HorizontalDivider()
-                OutlinedTextField(youtube, { youtube = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text(tr(R.string.clip_youtube)) })
-                TextButton(enabled = !busy && (youtube.isBlank() || isYouTubeLink(youtube)), onClick = {
-                    val url = youtube.takeUnless { it.isBlank() }
-                    edit { clips.setYouTube(id, url) }
-                }) { Text(tr(R.string.clip_save_link)) }
-                entry?.youTube?.takeIf(::isYouTubeLink)?.let { url ->
-                    TextButton(onClick = {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            .onFailure { message = R.string.clip_failed }
-                    }) { Text(tr(R.string.clip_open_youtube)) }
+                if (entry?.youTube != null) TextButton(enabled = !busy, onClick = { edit { clips.setYouTube(id, null) } }) {
+                    Text(tr(R.string.clip_clear_link))
                 }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                message?.let { Text(tr(it)) }
             }
         },
+        dismissButton = if (entry?.source != null && (current != null || track != null)) ({
+            Button(enabled = !busy, onClick = {
+                if (current == null) track?.let { graph.player.play(listOf(it)) }
+                watching = true
+            }) { Text(tr(if (current != null) R.string.clip_watch else R.string.clip_play_and_watch)) }
+        }) else null,
         confirmButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.clip_close)) } },
     )
 }

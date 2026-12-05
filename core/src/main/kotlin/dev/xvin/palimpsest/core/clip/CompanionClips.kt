@@ -16,20 +16,31 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 @Serializable
 data class ClipSource(val location: String, val direct: Boolean = false)
 
 @Serializable
-data class CompanionClip(val source: ClipSource? = null, val youTube: String? = null)
+data class CompanionClip(
+    val source: ClipSource? = null,
+    val youTube: String? = null,
+    val apiLinkExpiresAt: Long? = null,
+)
 
-class CompanionClips(private val directory: File, private val offline: File = File(directory, "offline")) {
+class CompanionClips(
+    private val directory: File,
+    private val offline: File = File(directory, "offline"),
+    private val now: () -> Long = System::currentTimeMillis,
+) {
     private val catalog = File(directory, "clips.json")
     private val state = MutableStateFlow(if (catalog.isFile) {
         runCatching { Json.decodeFromString<Map<String, CompanionClip>>(catalog.readText()) }.getOrDefault(emptyMap())
     } else emptyMap())
     val entries = state.asStateFlow()
+
+    init { pruneExpiredYouTubeLinks() }
 
     fun attachLocal(id: String, location: String) = change(id) { it.copy(source = ClipSource(location)) }
     fun attachDirect(id: String, url: String) = change(id) {
@@ -39,7 +50,30 @@ class CompanionClips(private val directory: File, private val offline: File = Fi
     fun removeSource(id: String) = change(id) { it.copy(source = null) }
     fun setYouTube(id: String, url: String?) = change(id) {
         require(url == null || isYouTubeLink(url))
-        it.copy(youTube = url?.trim())
+        it.copy(youTube = url?.trim(), apiLinkExpiresAt = null)
+    }
+
+    fun setDiscoveredYouTube(id: String, url: String) = change(id) {
+        require(isYouTubeLink(url))
+        it.copy(youTube = url, apiLinkExpiresAt = now() + TimeUnit.DAYS.toMillis(30))
+    }
+
+    /** Do not retain Data API results indefinitely; manually pasted bookmarks are unaffected. */
+    @Synchronized
+    fun pruneExpiredYouTubeLinks() {
+        val nowMs = now()
+        val before = state.value
+        val after = before.mapNotNull { (id, clip) ->
+            val retained = if (clip.apiLinkExpiresAt?.let { it <= nowMs } == true) {
+                clip.copy(youTube = null, apiLinkExpiresAt = null)
+            } else clip
+            if (retained == CompanionClip()) null else id to retained
+        }.toMap()
+        if (before != after) {
+            // Still hide expired links if storage is read-only; retry the write when next opened.
+            runCatching { save(after) }
+            state.value = after
+        }
     }
 
     @Synchronized
@@ -93,6 +127,12 @@ class CompanionClips(private val directory: File, private val offline: File = Fi
         val old = state.value[id]
         val entry = update(old ?: CompanionClip())
         val updated = if (entry == CompanionClip()) state.value - id else state.value + (id to entry)
+        save(updated)
+        state.value = updated
+        old?.source?.takeIf { it.direct && it != entry.source }?.let { offlineFile(id, it).delete() }
+    }
+
+    private fun save(updated: Map<String, CompanionClip>) {
         directory.mkdirs()
         val temp = File.createTempFile("clips-", ".tmp", directory)
         try {
@@ -101,8 +141,6 @@ class CompanionClips(private val directory: File, private val offline: File = Fi
         } finally {
             temp.delete()
         }
-        state.value = updated
-        old?.source?.takeIf { it.direct && it != entry.source }?.let { offlineFile(id, it).delete() }
     }
 }
 
@@ -149,10 +187,34 @@ fun isYouTubeLink(url: String): Boolean = parse(url)?.let {
     it.isHttps && (it.on("youtube.com") || it.on("youtu.be"))
 } == true
 
+internal val youtubeVideoId = Regex("[A-Za-z0-9_-]{11}")
+
+private fun isYouTubeVideoLink(url: String): Boolean {
+    val parsed = parse(url)?.takeIf { it.isHttps } ?: return false
+    val path = parsed.pathSegments.dropLastWhile { it.isEmpty() }
+    val id = when {
+        parsed.on("youtu.be") -> path.singleOrNull()
+        !parsed.on("youtube.com") -> null
+        path == listOf("watch") -> parsed.queryParameter("v")
+        path.size == 2 && path[0] in listOf("shorts", "live", "embed") -> path[1]
+        else -> null
+    }
+    return id?.let(youtubeVideoId::matches) == true
+}
+
 fun isDirectClipUrl(url: String): Boolean = parse(url)?.let {
     listOf("youtube.com", "youtu.be", "googlevideo.com", "youtube-nocookie.com", "youtube.googleapis.com", "ytimg.com")
         .none(it::on)
 } == true
+
+enum class ClipLinkKind { YOUTUBE, DIRECT, INVALID }
+
+/** A direct candidate is still checked for video content when it is opened. */
+fun clipLinkKind(url: String): ClipLinkKind = when {
+    isYouTubeVideoLink(url) -> ClipLinkKind.YOUTUBE
+    parse(url)?.isHttps == true && isDirectClipUrl(url) -> ClipLinkKind.DIRECT
+    else -> ClipLinkKind.INVALID
+}
 
 data class ClipSync(val seekMs: Long?, val play: Boolean)
 
