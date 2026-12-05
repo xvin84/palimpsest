@@ -73,6 +73,7 @@ fun TrackActionsSheet(initial: TrackEntity, onDismiss: () -> Unit) {
     val t = track ?: return
     var pickPlaylist by remember { mutableStateOf(false) }
     var renderDialog by remember { mutableStateOf(false) }
+    var clipDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var moveDialog by remember { mutableStateOf(false) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -124,6 +125,7 @@ fun TrackActionsSheet(initial: TrackEntity, onDismiss: () -> Unit) {
                 }
             }
             if (t.path != null) Action(Icons.Rounded.Edit, tr(R.string.action_tags)) { act { nav.openTrack(t.id, 0) } }
+            Action(Icons.Rounded.Movie, tr(R.string.clip_title)) { clipDialog = true }
             if (t.path != null) Action(Icons.Rounded.Movie, tr(R.string.render_action)) { renderDialog = true }
             if (t.path != null) Action(Icons.Rounded.DriveFileMove, tr(R.string.action_move_file)) { moveDialog = true }
             if (t.path != null) Action(Icons.Rounded.Delete, tr(R.string.action_delete_file)) { confirmDelete = true }
@@ -184,6 +186,8 @@ fun TrackActionsSheet(initial: TrackEntity, onDismiss: () -> Unit) {
     if (moveDialog) {
         MoveFileDialog(t, onDismiss = { moveDialog = false; onDismiss() })
     }
+
+    if (clipDialog) CompanionClipEditor(t.id) { clipDialog = false }
 
     if (renderDialog) {
         dev.xvin.palimpsest.ui.screens.RenderDialog(t, onDismiss = { renderDialog = false; onDismiss() })

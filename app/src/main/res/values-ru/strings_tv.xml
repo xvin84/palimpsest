@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_now_playing">Сейчас играет</string>
+    <string name="tv_player_empty">Ничего не играет</string>
+    <string name="tv_library_empty">В медиатеке нет музыки. Можно найти её в интернете.</string>
+    <string name="tv_allow_audio">Разрешить доступ к музыке</string>
+    <string name="tv_queue_empty">Очередь пуста.</string>
+    <string name="tv_previous">Предыдущий</string>
+    <string name="tv_seek_back">Назад на 10 с</string>
+    <string name="tv_seek_forward">Вперёд на 10 с</string>
+    <string name="tv_search_online">Искать онлайн</string>
+    <string name="tv_search_failed">Поиск в интернете не удался. Проверьте подключение или смените сервис.</string>
+    <string name="tv_play_failed">Не удалось открыть этот трек.</string>
+    <string name="tv_yandex_code">Откройте %1$s на телефоне или компьютере и введите код:</string>
+    <string name="tv_yandex_ready">Яндекс Музыка подключена.</string>
+    <string name="tv_yandex_failed">Не удалось подключиться к Яндекс Музыке.</string>
+    <string name="tv_sync_yandex">Синхронизировать Яндекс Музыку</string>
+    <string name="tv_clips">Клипы</string>
+    <string name="layout_mode">Интерфейс приложения</string>
+    <string name="layout_hint">В автоматическом режиме на телевизорах и больших экранах включается ТВ-интерфейс.</string>
+    <string name="layout_auto">Автоматически</string>
+    <string name="layout_mobile">Мобильный (Android)</string>
+    <string name="layout_tv">Android TV</string>
+</resources>

@@ -2,6 +2,7 @@ package dev.xvin.palimpsest.data.library
 
 import android.media.MediaMetadataRetriever
 import android.util.Log
+import dev.xvin.palimpsest.core.audio.Mp4TagWriteGuard
 import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
@@ -202,6 +203,7 @@ object TagIO {
     }
 
     fun write(file: File, edit: TagEdit) {
+        Mp4TagWriteGuard.requireSafe(file)
         val af: AudioFile = AudioFileIO.read(file)
         val tag = af.tagOrCreateAndSetDefault
         fun set(key: FieldKey, v: String?) {

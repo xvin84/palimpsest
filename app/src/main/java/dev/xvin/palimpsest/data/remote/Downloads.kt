@@ -22,6 +22,7 @@ import androidx.work.workDataOf
 import dev.xvin.palimpsest.MainActivity
 import dev.xvin.palimpsest.PalimpsestApp
 import dev.xvin.palimpsest.R
+import dev.xvin.palimpsest.core.audio.Mp4TagWriteGuard
 import dev.xvin.palimpsest.core.crypto.AesCtr
 import dev.xvin.palimpsest.core.library.FileNames
 import dev.xvin.palimpsest.core.model.RemoteTrack
@@ -49,6 +50,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.io.IOException
 import dev.xvin.palimpsest.i18n.tr
 
@@ -202,30 +205,28 @@ class Downloads(
                 }
             }
 
-            // Tags: everything we know, so the file stands on its own in any player.
-            val cover = (meta?.coverUrl ?: track.coverUrl)?.let { url -> runCatching { get(url) }.getOrNull() }
-            // Lyrics already found or picked in the app win; otherwise the service's own.
-            val lyrics = db.lyrics().get(track.id)?.let { dev.xvin.palimpsest.core.model.Lyrics(it.plain, it.synced, it.source).cleaned() }
-                ?: runCatching { provider.lyrics(remoteId) }.getOrNull()
             // FLAC packed in MP4 («flac-mp4») is still FLAC: unpacked into a real .flac, bit for bit.
             val flacInMp4 = dev.xvin.palimpsest.core.audio.FlacMp4.isFlacInMp4(tmp)
             val ext = if (flacInMp4) "flac" else info.extension
             val codec = if (flacInMp4) "flac" else info.codec
             val tagged = File(dir, ".download-$trackId.$ext").also { temps += it }
             currentCoroutineContext().ensureActive()
-            if (flacInMp4) {
+            val canTag = if (flacInMp4) {
                 dev.xvin.palimpsest.core.audio.FlacMp4.extract(tmp, tagged)
-                tmp.delete()
-            } else if (ext == "m4a" && Remux.isFragmentedMp4(tmp)) {
-                runCatching { Remux.toPlainMp4(tmp, tagged) { job?.isActive == false }; tmp.delete() }
-                    .onFailure {
-                        if (it is CancellationException) throw it
-                        Log.w(TAG, "remux failed, keeping fragmented file", it); tagged.delete(); tmp.renameTo(tagged)
-                    }
+                true
+            } else if (Mp4TagWriteGuard.appliesTo(ext)) {
+                stageMp4Download(tmp, tagged, { Log.w(TAG, "remux failed, keeping fragmented file", it) }) { src, dst ->
+                    Remux.toPlainMp4(src, dst) { job?.isActive == false }
+                }
             } else {
-                tmp.renameTo(tagged)
+                Files.move(tmp.toPath(), tagged.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                true
             }
-            runCatching {
+            // Fragments are playable as downloaded; don't rewrite them for optional metadata.
+            if (canTag) runCatching {
+                val cover = (meta?.coverUrl ?: track.coverUrl)?.let { url -> runCatching { get(url) }.getOrNull() }
+                val lyrics = db.lyrics().get(track.id)?.let { dev.xvin.palimpsest.core.model.Lyrics(it.plain, it.synced, it.source).cleaned() }
+                    ?: runCatching { provider.lyrics(remoteId) }.getOrNull()
                 TagIO.write(
                     tagged,
                     TagEdit(

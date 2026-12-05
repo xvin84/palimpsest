@@ -146,6 +146,9 @@ class AppGraph(val app: Application) {
     val effects = AudioEffects()
     val outputs = dev.xvin.palimpsest.playback.OutputDevices(app)
     val waveform = dev.xvin.palimpsest.playback.Waveform(app.cacheDir)
+    val companionClips by lazy {
+        dev.xvin.palimpsest.core.clip.CompanionClips(File(app.filesDir, "companion-clips"), File(app.noBackupFilesDir, "companion-offline"))
+    }
     val artistIndex = dev.xvin.palimpsest.data.library.ArtistIndex(db)
     val scanner = LibraryScanner(db, settings, artistIndex)
     val versions = VersionRepository(db, settings, scanner)

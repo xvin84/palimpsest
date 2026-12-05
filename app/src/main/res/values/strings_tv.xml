@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_now_playing">Now playing</string>
+    <string name="tv_player_empty">Nothing playing</string>
+    <string name="tv_library_empty">No music in the library. You can also search online.</string>
+    <string name="tv_allow_audio">Allow access to music files</string>
+    <string name="tv_queue_empty">The queue is empty.</string>
+    <string name="tv_previous">Previous</string>
+    <string name="tv_seek_back">Back 10 sec</string>
+    <string name="tv_seek_forward">Forward 10 sec</string>
+    <string name="tv_search_online">Search online</string>
+    <string name="tv_search_failed">Online search failed. Check your connection or change the service.</string>
+    <string name="tv_play_failed">Could not open this track.</string>
+    <string name="tv_yandex_code">Open %1$s on your phone or computer and enter this code:</string>
+    <string name="tv_yandex_ready">Yandex Music is ready.</string>
+    <string name="tv_yandex_failed">Could not connect to Yandex Music.</string>
+    <string name="tv_sync_yandex">Sync Yandex Music</string>
+    <string name="tv_clips">Music videos</string>
+    <string name="layout_mode">App layout</string>
+    <string name="layout_hint">Automatic uses the TV layout on TVs and large screens.</string>
+    <string name="layout_auto">Automatic</string>
+    <string name="layout_mobile">Mobile (Android)</string>
+    <string name="layout_tv">Android TV</string>
+</resources>

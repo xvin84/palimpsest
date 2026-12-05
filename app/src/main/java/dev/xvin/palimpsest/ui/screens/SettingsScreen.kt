@@ -431,6 +431,14 @@ private fun settingItems(settings: AppSettings): List<SettingItem> {
         add(c, title, hint, keywords) { ToggleRow(title, hint, checked, onChange) }
 
     // --- Appearance ---
+    val layoutTitle = tr(R.string.layout_mode)
+    add(SettingsCategory.APPEARANCE, layoutTitle, tr(R.string.layout_hint), "tv tablet android телевизор планшет") {
+        ChoiceRow(layoutTitle, tr(R.string.layout_hint)) {
+            dev.xvin.palimpsest.ui.tv.LayoutMode.entries.forEach { mode ->
+                Pill(tr(mode.labelRes), settings.layoutMode == mode, { graph.appScope.launch { graph.settings.setLayoutMode(mode) } })
+            }
+        }
+    }
     val styleTitle = tr(R.string.settings_style)
     add(SettingsCategory.APPEARANCE, styleTitle, tr(R.string.settings_style_hint), "style стиль lane palimpsest дизайн design look") {
         Text(styleTitle, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))

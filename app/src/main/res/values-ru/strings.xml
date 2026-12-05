@@ -1044,4 +1044,21 @@
     <string name="eq_autoeq_measured">измерил %1$s</string>
     <string name="eq_autoeq_paste">Или вставьте ParametricEQ.txt</string>
     <string name="console_why">Почему</string>
+    <string name="clip_title">Клип к треку</string>
+    <string name="clip_help">Выберите видеофайл или прямую ссылку, которую вам разрешено использовать. Ссылка YouTube открывается отдельно.</string>
+    <string name="clip_direct_attached">Прикреплено видео по ссылке</string>
+    <string name="clip_local_attached">Прикреплён видеофайл</string>
+    <string name="clip_watch">Смотреть вместе с треком</string>
+    <string name="clip_pick">Выбрать видеофайл</string>
+    <string name="clip_direct">Прямая ссылка на видеофайл</string>
+    <string name="clip_attach">Прикрепить ссылку</string>
+    <string name="clip_cached">Копия для офлайн-просмотра готова</string>
+    <string name="clip_cache">Загрузить для офлайн-просмотра</string>
+    <string name="clip_remove">Открепить клип</string>
+    <string name="clip_youtube">Ссылка YouTube (необязательно)</string>
+    <string name="clip_save_link">Сохранить или очистить ссылку YouTube</string>
+    <string name="clip_open_youtube">Открыть на YouTube</string>
+    <string name="clip_failed">Не удалось выполнить действие. Проверьте файл или ссылку.</string>
+    <string name="clip_play_failed">Не удалось воспроизвести клип.</string>
+    <string name="clip_close">Закрыть</string>
 </resources>

@@ -110,6 +110,7 @@ sealed interface TrackDialog {
     data class Delete(val tracks: List<Track>) : TrackDialog
     data class Versions(val track: Track) : TrackDialog
     data class Video(val track: Track) : TrackDialog
+    data class Companion(val track: Track) : TrackDialog
     data class ShareAudio(val tracks: List<Track>) : TrackDialog
 }
 
@@ -203,6 +204,7 @@ fun TrackMenu(tracks: List<Track>, onDismiss: () -> Unit) {
                 if (local.any { it.taggable() }) Item(Icons.Rounded.Edit, t("Изменить теги…", "Edit tags…")) { act { nav.dialog = TrackDialog.EditTags(local.filter { it.taggable() }) } }
                 if (one != null && one.path != null && FlacUpgrade.isLossy(one) && graph.yandex.isReady) Item(Icons.Rounded.GraphicEq, t("Найти во FLAC", "Find in FLAC")) { act { findFlac(graph, nav, one) } }
                 if (versions.isNotEmpty()) Item(Icons.Rounded.History, t("Версии (${versions.size + 1})", "Versions (${versions.size + 1})")) { act { nav.dialog = TrackDialog.Versions(one!!) } }
+                if (one != null && graph.library.get(one.id) != null) Item(Icons.Rounded.Movie, t("Клип к треку…", "Companion clip…")) { act { nav.dialog = TrackDialog.Companion(one) } }
                 if (one != null && (one.path != null || one.remoteId != null)) Item(Icons.Rounded.Movie, t("Видео из трека…", "Video from the track…")) { act { nav.dialog = TrackDialog.Video(one) } }
                 if (local.isNotEmpty()) Item(Icons.Rounded.DriveFileMove, t("Переместить в папку…", "Move to folder…")) { act { nav.dialog = TrackDialog.Move(local) } }
                 if (one?.path != null) Item(Icons.Rounded.FolderOpen, t("Показать в папке", "Show in folder")) { act { FileOps.showInFolder(File(one.path)) } }
@@ -284,6 +286,7 @@ fun TrackDialogs() {
         is TrackDialog.Delete -> DeleteDialog(d.tracks, close)
         is TrackDialog.Versions -> VersionsDialog(d.track, close)
         is TrackDialog.Video -> VideoDialog(d.track, close)
+        is TrackDialog.Companion -> DesktopClipEditor(d.track, close)
         is TrackDialog.ShareAudio -> ShareAudioDialog(d.tracks, close)
         null -> Unit
     }

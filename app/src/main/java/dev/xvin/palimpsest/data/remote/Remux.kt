@@ -4,8 +4,13 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import dev.xvin.palimpsest.core.audio.Mp4TagWriteGuard
+import dev.xvin.palimpsest.core.audio.Mp4TagWriteGuard.Layout
+import kotlinx.coroutines.CancellationException
 import java.io.File
-import java.io.RandomAccessFile
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.nio.ByteBuffer
 
 /**
@@ -13,28 +18,6 @@ import java.nio.ByteBuffer
  * older players don't. Re-muxing into a plain MP4 is lossless (no re-encoding) and quick.
  */
 object Remux {
-    /** True if the MP4 contains `moof` boxes, i.e. is fragmented. Only scans top-level boxes. */
-    fun isFragmentedMp4(file: File): Boolean = runCatching {
-        RandomAccessFile(file, "r").use { raf ->
-            var pos = 0L
-            val len = raf.length()
-            val header = ByteArray(8)
-            while (pos + 8 <= len) {
-                raf.seek(pos)
-                raf.readFully(header)
-                var size = ByteBuffer.wrap(header, 0, 4).int.toLong() and 0xffffffffL
-                val type = String(header, 4, 4, Charsets.US_ASCII)
-                if (type == "moof") return@use true
-                if (size == 1L) { // 64-bit size follows
-                    val big = ByteArray(8); raf.readFully(big); size = ByteBuffer.wrap(big).long
-                } else if (size == 0L) break
-                if (size < 8) break
-                pos += size
-            }
-            false
-        }
-    }.getOrDefault(false)
-
     /** Copies the audio track of [src] into a regular MP4 at [dst]. */
     fun toPlainMp4(src: File, dst: File, isCancelled: () -> Boolean = { false }) {
         val extractor = MediaExtractor()
@@ -52,20 +35,42 @@ object Remux {
             val maxSize = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else 1 shl 20
             val buf = ByteBuffer.allocate(maxSize.coerceAtLeast(256 * 1024))
             val info = MediaCodec.BufferInfo()
+            var hasAudio = false
             while (true) {
                 info.size = extractor.readSampleData(buf, 0)
                 if (info.size < 0) break
-                if (isCancelled()) throw kotlinx.coroutines.CancellationException("remux cancelled")
+                if (isCancelled()) throw CancellationException("remux cancelled")
                 info.offset = 0
                 info.presentationTimeUs = extractor.sampleTime
                 info.flags = if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                 muxer.writeSampleData(outTrack, buf, info)
+                if (info.size > 0) hasAudio = true
                 extractor.advance()
             }
+            if (!hasAudio) throw IOException("No audio samples in remux")
             muxer.stop()
         } finally {
             runCatching { muxer?.release() }
             extractor.release()
         }
     }
+}
+
+/** Stages a download under its real extension; false means publish it without touching its tags. */
+internal fun stageMp4Download(src: File, dst: File, onRemuxFailure: (Exception) -> Unit, remux: (File, File) -> Unit): Boolean {
+    val layout = Mp4TagWriteGuard.inspect(src)
+    if (layout == Layout.FRAGMENTED) {
+        try {
+            remux(src, dst)
+            if (Mp4TagWriteGuard.inspect(dst) != Layout.PLAIN) throw IOException("Remux did not produce a plain MP4")
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onRemuxFailure(e)
+        }
+    }
+    // Replace any partial remux with the original. A staging error must stop publication.
+    Files.move(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    return layout == Layout.PLAIN
 }

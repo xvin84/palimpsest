@@ -160,6 +160,7 @@ data class AppSettings(
     /** Last search queries, newest first. */
     val recentSearches: List<String>,
     val uiStyle: UiStyle,
+    val layoutMode: dev.xvin.palimpsest.ui.tv.LayoutMode,
 ) {
     /** Profile for [deviceKey]: its own if one is assigned, otherwise the global one. */
     fun eqFor(deviceKey: String): EqProfile {
@@ -220,6 +221,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val trashEnabled = booleanPreferencesKey("trash_enabled")
         val recentSearches = stringPreferencesKey("recent_searches")
         val uiStyle = stringPreferencesKey("ui_style")
+        val layoutMode = stringPreferencesKey("layout_mode")
         val trashDays = androidx.datastore.preferences.core.intPreferencesKey("trash_days")
         val trashMaxMb = androidx.datastore.preferences.core.intPreferencesKey("trash_max_mb")
         val budgetGb = androidx.datastore.preferences.core.intPreferencesKey("budget_gb")
@@ -286,6 +288,8 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             budgetGb = p[K.budgetGb] ?: 0,
             budgetAuto = p[K.budgetAuto] ?: false,
             uiStyle = p[K.uiStyle]?.let(UiStyle::parse) ?: UiStyle.PALIMPSEST,
+            layoutMode = dev.xvin.palimpsest.ui.tv.LayoutMode.entries.firstOrNull { it.name == p[K.layoutMode] }
+                ?: dev.xvin.palimpsest.ui.tv.LayoutMode.AUTO,
             recentSearches = p[K.recentSearches]?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() } ?: emptyList(),
             libraryView = LibraryView(p[K.libSort], p[K.libSource], p[K.libLiked] ?: false, p[K.libOffline] ?: false),
         )
@@ -323,6 +327,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setFadeSec(sec: Int) = edit { it[K.fadeSec] = sec }
     suspend fun setStreamCacheMb(mb: Int) = edit { it[K.streamCacheMb] = mb }
     suspend fun setUiStyle(s: UiStyle) = edit { it[K.uiStyle] = s.name }
+    suspend fun setLayoutMode(mode: dev.xvin.palimpsest.ui.tv.LayoutMode) = edit { it[K.layoutMode] = mode.name }
     suspend fun addRecentSearch(q: String) = edit { p ->
         val old = p[K.recentSearches]?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }.orEmpty()
         p[K.recentSearches] = json.encodeToString((listOf(q) + old.filterNot { it.equals(q, ignoreCase = true) }).take(12))

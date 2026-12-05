@@ -1027,4 +1027,21 @@
     <string name="eq_autoeq_measured">measured by %1$s</string>
     <string name="eq_autoeq_paste">Or paste a ParametricEQ.txt</string>
     <string name="console_why">Why</string>
+    <string name="clip_title">Companion clip</string>
+    <string name="clip_help">Choose a video file or a direct link you are authorized to use. A YouTube link opens separately.</string>
+    <string name="clip_direct_attached">Direct video attached</string>
+    <string name="clip_local_attached">Local video attached</string>
+    <string name="clip_watch">Watch with this track</string>
+    <string name="clip_pick">Choose video file</string>
+    <string name="clip_direct">Direct video file URL</string>
+    <string name="clip_attach">Attach direct URL</string>
+    <string name="clip_cached">Offline copy ready</string>
+    <string name="clip_cache">Download for offline use</string>
+    <string name="clip_remove">Detach clip</string>
+    <string name="clip_youtube">YouTube link (optional)</string>
+    <string name="clip_save_link">Save or clear YouTube link</string>
+    <string name="clip_open_youtube">Open on YouTube</string>
+    <string name="clip_failed">Could not complete the clip action. Check the file or link.</string>
+    <string name="clip_play_failed">Could not play the companion clip.</string>
+    <string name="clip_close">Close</string>
 </resources>

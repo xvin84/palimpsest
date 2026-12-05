@@ -1,5 +1,7 @@
 package dev.xvin.palimpsest.desktop.data
 
+import dev.xvin.palimpsest.core.audio.Mp4TagWriteBlocked
+import dev.xvin.palimpsest.core.audio.Mp4TagWriteGuard
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.flac.FlacTag
@@ -12,10 +14,12 @@ object Tags {
     private val taggable = setOf("mp3", "flac", "m4a", "mp4", "aac", "ogg", "oga", "opus", "wav", "aif", "aiff", "wma", "dsf")
     fun canEdit(f: File) = f.extension.lowercase() in taggable
 
+    private fun readForWrite(f: File) = AudioFileIO.read(f.also(Mp4TagWriteGuard::requireSafe))
+
     fun writeLyrics(f: File, text: String) {
         if (!f.isFile || !canEdit(f)) return
         runCatching {
-            val af = AudioFileIO.read(f)
+            val af = readForWrite(f)
             val tag = af.tagOrCreateAndSetDefault
             if (tag.getFirst(FieldKey.LYRICS).trim() == text.trim()) return
             tag.setField(FieldKey.LYRICS, text)
@@ -33,8 +37,8 @@ object Tags {
      * tags); [url] links it to its service track, [fallbackCover] goes in when the old file had none.
      */
     fun copy(from: File, to: File, url: String?, fallbackCover: ByteArray?) {
+        val af = try { readForWrite(to) } catch (_: Mp4TagWriteBlocked) { return }
         val src = runCatching { AudioFileIO.read(from).tag }.getOrNull()
-        val af = AudioFileIO.read(to)
         val tag = af.tagOrCreateAndSetDefault
         if (src != null) for (k in copied) {
             val v = runCatching { src.getFirst(k) }.getOrNull()?.takeIf { it.isNotBlank() } ?: continue
@@ -68,7 +72,7 @@ object Tags {
 
     /** Sets the [changes] (a blank value clears that field) and, when given, the cover. Throws when the file can't be written. */
     fun update(f: File, changes: Map<Field, String>, cover: ByteArray?) {
-        val af = AudioFileIO.read(f)
+        val af = readForWrite(f)
         val tag = af.tagOrCreateAndSetDefault
         for ((field, value) in changes) {
             if (value.isBlank()) runCatching { tag.deleteField(field.key) } else tag.setField(field.key, value.trim())
@@ -83,7 +87,7 @@ object Tags {
     fun write(f: File, title: String,artist: String, album: String?, year: Int?, track: Int?, lyrics: String?, url: String?, cover: ByteArray?) {
         if (!canEdit(f)) return
         runCatching {
-            val af = AudioFileIO.read(f)
+            val af = readForWrite(f)
             val tag = af.tagOrCreateAndSetDefault
             tag.setField(FieldKey.TITLE, title)
             tag.setField(FieldKey.ARTIST, artist)

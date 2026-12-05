@@ -13,9 +13,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.xvin.palimpsest.ui.AppRoot
+import dev.xvin.palimpsest.ui.tv.TvApp
+import dev.xvin.palimpsest.ui.tv.isTelevisionUiMode
+import dev.xvin.palimpsest.ui.tv.useTvLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,9 +50,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         graph.player.connect()
         refreshAccess()
-        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val television = isTelevisionUiMode(resources.configuration.uiMode)
+        // Notification permission is not a prerequisite for playback from the TV remote.
+        if (!television) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent {
-            AppRoot(graph = graph, activity = this)
+            val settings by graph.settings.state.collectAsStateWithLifecycle()
+            val config = LocalConfiguration.current
+            val mode = settings?.layoutMode
+            if (mode == null) return@setContent
+            if (useTvLayout(mode, config.uiMode, config.smallestScreenWidthDp)) TvApp(graph = graph, activity = this)
+            else AppRoot(graph = graph, activity = this)
         }
         handleIntent(intent)
     }
