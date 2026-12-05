@@ -2,6 +2,12 @@
 
 **English** | [Русский](CHANGELOG.ru.md)
 
+## 0.9.3 — 2026-12-05
+
+- **Android TV and large screens.** The same APK opens a remote-friendly layout on Android TV, Google TV and large tablets. Choose Automatic, Mobile or Android TV in Settings to override it.
+- **Watch a video with a track.** On Android and desktop, attach a local video or a direct video link and optionally save an offline copy. The video follows the music when you pause or seek. YouTube links open separately.
+- **Protect fragmented M4A files.** Palimpsest skips unsafe tag writes that could leave some downloads unreadable. This prevents new damage but does not restore already damaged files.
+
 ## 0.9.2 — 2026-12-01
 
 - **Share audio files.** Send a track through the Android share sheet, or copy one or more files to the clipboard or save them to a folder on desktop. Cloud audio is taken from the cache or fetched temporarily, without adding it to library downloads.
